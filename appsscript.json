@@ -1,0 +1,17 @@
+{
+  "timeZone": "Asia/Seoul",
+  "dependencies": {
+  },
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+  "webapp": {
+    "executeAs": "USER_DEPLOYING",
+    "access": "ANYONE_ANONYMOUS"
+  },
+  "urlFetchWhitelist": [
+    "https://www.espn.com/",
+    "https://www.bbc.com/",
+    "https://feeds.bbci.co.uk/",
+    "https://www.theguardian.com/"
+  ]
+}
