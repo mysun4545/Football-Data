@@ -253,7 +253,20 @@ function registerSubscriber(email, selectedLeagues) {
     }
   });
   if (!found) sheet.appendRow([normalized, leagues.join(','), new Date(), true]);
-  return { success: true, message: '구독 신청이 완료되었습니다.' };
+  var matches = dedupeMatches_(rowsAsObjects_(getSheet_('Matches')));
+  var news = rowsAsObjects_(getSheet_('News'));
+  sendNewsletterToSubscriber_(
+    { email: normalized, leagues: leagues.join(',') },
+    matches,
+    news,
+    relativeDateGroup_(-1),
+    relativeDateGroup_(0)
+  );
+  return { success: true, message: '구독 신청이 완료되었고 첫 브리핑을 발송했습니다.' };
+}
+
+function authorizeMailApp() {
+  MailApp.getRemainingDailyQuota();
 }
 
 /** Installed time trigger: runs once daily in Asia/Seoul. */
@@ -267,21 +280,51 @@ function sendDailyNewsletter() {
   var yesterday = relativeDateGroup_(-1);
   var today = relativeDateGroup_(0);
   subscribers.forEach(function (subscriber) {
-    var selected = String(subscriber.leagues || '').split(',');
-    var leagueMatches = matches.filter(function (match) { return selected.indexOf(String(match.league)) !== -1; });
-    var leagueNews = news.filter(function (article) {
-      return !article.league || selected.indexOf(String(article.league)) !== -1;
-    }).slice(0, 8);
-    var results = leagueMatches.filter(function (match) { return match.dateGroup === yesterday; });
-    var fixtures = leagueMatches.filter(function (match) { return match.dateGroup === today; });
-    MailApp.sendEmail({
-      to: subscriber.email,
-      subject: 'KICKOFF 5 | 오늘의 유럽 축구 브리핑',
-      name: 'KICKOFF 5',
-      htmlBody: newsletterHtml_(results, fixtures, leagueNews)
-    });
+    sendNewsletterToSubscriber_(subscriber, matches, news, yesterday, today);
   });
   return 'Sent newsletter to ' + subscribers.length + ' subscriber(s).';
+}
+
+function sendNewsletterToSubscriber_(subscriber, matches, news, yesterday, today) {
+  var selected = String(subscriber.leagues || '').split(',');
+  var leagueMatches = matches.filter(function (match) { return selected.indexOf(String(match.league)) !== -1; });
+  var leagueNews = news.filter(function (article) {
+    return !article.league || selected.indexOf(String(article.league)) !== -1;
+  }).slice(0, 8);
+  var results = leagueMatches.filter(function (match) { return match.dateGroup === yesterday; });
+  var fixtures = leagueMatches.filter(function (match) { return match.dateGroup === today; });
+  MailApp.sendEmail({
+    to: subscriber.email,
+    subject: 'KICKOFF 5 | 오늘의 유럽 축구 브리핑',
+    name: 'KICKOFF 5',
+    body: newsletterText_(results, fixtures, leagueNews),
+    htmlBody: newsletterHtml_(results, fixtures, leagueNews)
+  });
+}
+
+function newsletterText_(results, fixtures, news) {
+  function matchLines_(items) {
+    if (!items.length) return '등록된 경기가 없습니다.';
+    return items.map(function (match) {
+      var score = match.status === 'FT' ? (match.homeScore + ' - ' + match.awayScore) : (match.kickoffKST || '');
+      return '- ' + match.league + ': ' + match.home + ' ' + score + ' ' + match.away;
+    }).join('\n');
+  }
+  var articleLines = news.length ? news.map(function (item) {
+    return '- ' + item.title + ' (' + item.url + ')';
+  }).join('\n') : '새 뉴스가 없습니다.';
+  return [
+    'KICKOFF 5 | 오늘의 유럽 축구 브리핑',
+    '',
+    '어제 결과',
+    matchLines_(results),
+    '',
+    '오늘 일정',
+    matchLines_(fixtures),
+    '',
+    'Tier-1 뉴스',
+    articleLines
+  ].join('\n');
 }
 
 function newsletterHtml_(results, fixtures, news) {
@@ -478,12 +521,14 @@ function dedupeMatches_(matches) {
   var unique = {};
   matches.forEach(function (match) {
     var date = String(match.date || '').substring(0, 10);
+    var home = String(match.home || '').trim();
+    var away = String(match.away || '').trim();
     var matchKey = [
       String(match.league || '').toLowerCase(),
-      normalizeTeam_(match.home),
-      normalizeTeam_(match.away)
+      normalizeTeam_(home),
+      normalizeTeam_(away)
     ].join('|');
-    if (!date || matchKey.indexOf('||') !== -1) return;
+    if (!date || !home || !away || /^\?+$/.test(home) || /^\?+$/.test(away) || matchKey.indexOf('||') !== -1) return;
     match.dateGroup = groupForDate_(new Date(date + 'T12:00:00Z'));
     var candidates = unique[matchKey] || (unique[matchKey] = []);
     var dateValue = new Date(date + 'T00:00:00Z').getTime();
